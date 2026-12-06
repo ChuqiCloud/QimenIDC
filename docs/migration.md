@@ -123,6 +123,6 @@ QAgent `1.0.10` 本次验证：恢复与续传 20 项、迁移数据更新保留
 
 发布前在断网的 Linux/Python 3.10 隔离容器中补充全量验证：使用镜像站离线依赖，196 项中 195 项通过、1 项因运行时版本条件跳过；修改的 Shell 脚本语法检查通过。
 
-2026-10-30 发布验证：Java 全量 285 项通过；QAgent 在隔离的 Linux/Python 3.10 容器中使用自有镜像站离线依赖运行全量测试，184 项中 183 项通过、1 项因运行时版本条件跳过。Linux 文件锁与文件安全功能使用真实系统实现。生成主控 `build/libs/QimenIDC-Server.jar` 和仅含被控生产文件的 `build/distributions/QAgent.tar.gz`，确认主控包包含 CNB 专属的 `ReportCron.class`。
+2026-10-30 发布验证：Java 全量 285 项通过；QAgent 在隔离的 Linux/Python 3.10 容器中使用自有镜像站离线依赖运行全量测试，184 项中 183 项通过、1 项因运行时版本条件跳过。Linux 文件锁与文件安全功能使用真实系统实现。生成主控 `build/libs/QimenIDC-Server.jar` 和仅含被控生产文件的 `build/distributions/QAgent.tar.gz`。
 
 这些测试模拟 PVE 命令和资源响应，尚未连接真实 MySQL/PVE 节点执行端到端迁移。部署后应先使用可丢弃测试 VM 验证经典、NAT、VPC 网络，源/目标 VMID 不同、断网续传和失败重试，再迁移业务 VM。迁移期间不要从 PVE 外部手工启动或修改源 VM；直接在 PVE 内操作不受主控预留保护。

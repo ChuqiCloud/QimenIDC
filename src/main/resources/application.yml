@@ -28,11 +28,6 @@ config:
     require_user_verification: true
   os_url: https://gitee.com/chuqicloud/soft-ware/raw/master/Cloud/os.json
 
-# 服务信息上报默认关闭；启用时请通过环境变量 REPORT_KEY 提供平台密钥。
-report:
-  enabled: false
-  key: ${REPORT_KEY:}
-
 MySQL:
   host: localhost
   port: 3306
@@ -92,7 +87,7 @@ info:
     description: "Open source, free, cloud-native multi-cloud management and hybrid cloud convergence system."
     version: "1.3.6"
     build:
-      version: "1.3.6_2"
+      version: "1.3.6_3"
 
 management:
   server: # 指定监听端口，不指定则与server端口一直

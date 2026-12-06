@@ -14,8 +14,11 @@ class RescueImageCatalogTest {
         List<Map<String, Object>> images = RescueImageCatalog.asMaps();
 
         assertEquals(2, images.size());
-        assertEquals("https://mirror.chuqiyun.com/iso/WePE_64_V2.3.iso",
-                RescueImageCatalog.get(RescueImageCatalog.WINDOWS_ID).url());
+        RescueImageCatalog.Image windows = RescueImageCatalog.get(RescueImageCatalog.WINDOWS_ID);
+        assertEquals("windows-wepe", windows.id());
+        assertEquals("FirPE Windows PE", windows.name());
+        assertEquals("FirPE-V2.1.1.iso", windows.fileName());
+        assertEquals("https://mirror.chuqiyun.com/iso/FirPE-V2.1.1.iso", windows.url());
         assertEquals("systemrescue-13.03-amd64.iso",
                 RescueImageCatalog.get(RescueImageCatalog.LINUX_ID).fileName());
         assertNotNull(RescueImageCatalog.get(RescueImageCatalog.WINDOWS_ID));

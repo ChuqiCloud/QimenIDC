@@ -17,10 +17,10 @@ GET /admin/rescue/images
   "data": [
     {
       "id": "windows-wepe",
-      "name": "Windows PE",
+      "name": "FirPE Windows PE",
       "type": "windows",
-      "fileName": "WePE_64_V2.3.iso",
-      "url": "https://mirror.chuqiyun.com/iso/WePE_64_V2.3.iso"
+      "fileName": "FirPE-V2.1.1.iso",
+      "url": "https://mirror.chuqiyun.com/iso/FirPE-V2.1.1.iso"
     },
     {
       "id": "linux-systemrescue",
@@ -78,10 +78,10 @@ GET /admin/rescue/status?hostId=123
     "nodeId": 13,
     "vmid": 126,
     "imageId": "windows-wepe",
-    "imageUrl": "https://mirror.chuqiyun.com/iso/WePE_64_V2.3.iso",
-    "fileName": "WePE_64_V2.3.iso",
+    "imageUrl": "https://mirror.chuqiyun.com/iso/FirPE-V2.1.1.iso",
+    "fileName": "FirPE-V2.1.1.iso",
     "storage": "local",
-    "isoVolume": "local:iso/WePE_64_V2.3.iso",
+    "isoVolume": "local:iso/FirPE-V2.1.1.iso",
     "status": "ACTIVE",
     "error": null,
     "createTime": 1790000000000,
@@ -138,6 +138,10 @@ Content-Type: application/json
 - 之前下载任务失败且存储中没有完整同名文件。
 
 后端当前按存储和文件名判断是否已存在，不按每次启用重复下载。前端无需提供下载按钮，也不要把主控当作 ISO 下载地址。
+
+Windows 镜像当前使用 FirPE V2.1.1。镜像 ID 仍为 `windows-wepe`，保持现有前端请求兼容；前端应继续使用 `/images` 返回的 `id`，不要硬编码文件名。
+
+救援接口目前不接受静态 IP、网关或 DNS 字段。救援时保留虚拟机现有虚拟网卡设备及 PVE 网络挂载，因此 FirPE 需自行识别网卡并通过 DHCP 获取地址，或在 FirPE 桌面中手动设置网络。要支持 API 静态配置，需要 FirPE 启动流程能读取配置（例如定制 WinPE 启动脚本读取随任务挂载的配置 ISO）；仅在请求中增加网络字段无法配置 Windows PE。
 
 ## 6. 常见错误
 

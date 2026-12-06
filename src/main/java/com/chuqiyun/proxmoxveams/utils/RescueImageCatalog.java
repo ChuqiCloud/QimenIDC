@@ -15,8 +15,8 @@ public final class RescueImageCatalog {
 
     static {
         Map<String, Image> images = new LinkedHashMap<>();
-        images.put(WINDOWS_ID, new Image(WINDOWS_ID, "Windows PE", "windows",
-                "WePE_64_V2.3.iso", "https://mirror.chuqiyun.com/iso/WePE_64_V2.3.iso"));
+        images.put(WINDOWS_ID, new Image(WINDOWS_ID, "FirPE Windows PE", "windows",
+                "FirPE-V2.1.1.iso", "https://mirror.chuqiyun.com/iso/FirPE-V2.1.1.iso"));
         images.put(LINUX_ID, new Image(LINUX_ID, "SystemRescue 13.03", "linux",
                 "systemrescue-13.03-amd64.iso",
                 "https://mirror.chuqiyun.com/iso/systemrescue-13.03-amd64.iso"));
