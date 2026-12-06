@@ -7,15 +7,22 @@ import com.chuqiyun.proxmoxveams.common.UnifiedResultCode;
 import com.chuqiyun.proxmoxveams.common.exception.UnauthorizedException;
 import com.chuqiyun.proxmoxveams.dto.UnifiedResultDto;
 import com.chuqiyun.proxmoxveams.entity.Vmhost;
+import com.chuqiyun.proxmoxveams.entity.Master;
 import com.chuqiyun.proxmoxveams.entity.Vncinfo;
 import com.chuqiyun.proxmoxveams.entity.Vncnode;
 import com.chuqiyun.proxmoxveams.service.VmhostService;
+import com.chuqiyun.proxmoxveams.service.MasterService;
 import com.chuqiyun.proxmoxveams.service.VncService;
 import com.chuqiyun.proxmoxveams.service.VncinfoService;
 import com.chuqiyun.proxmoxveams.service.VncnodeService;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 
 /**
  * @author mryunqi
@@ -32,6 +39,8 @@ public class SysVncController {
     private VmhostService vmhostService;
     @Resource
     private VncinfoService vncinfoService;
+    @Resource
+    private MasterService masterService;
     /**
     * @Author: mryunqi
     * @Description: 增加vnc控制器节点
@@ -96,6 +105,80 @@ public class SysVncController {
     public ResponseResult<Object> selectVncNodePage(@RequestParam(name = "page",defaultValue = "1") Integer page,
                                                     @RequestParam(name = "size",defaultValue = "20") Integer size) throws UnauthorizedException {
         return ResponseResult.ok(vncnodeService.selectVncnodePage(page, size));
+    }
+
+    /** 返回所有启用中的 VNC 控制器，供节点优先控制器选择。 */
+    @AdminApiCheck
+    @GetMapping("/getVncNodeList")
+    public ResponseResult<Object> getVncNodeList() throws UnauthorizedException {
+        QueryWrapper<Vncnode> query = new QueryWrapper<>();
+        query.orderByAsc("id");
+        List<Map<String, Object>> options = new ArrayList<>();
+        for (Vncnode vncnode : vncnodeService.list(query)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", vncnode.getId());
+            item.put("name", vncnode.getName());
+            item.put("host", vncnode.getHost());
+            item.put("domain", vncnode.getDomain());
+            item.put("port", vncnode.getPort());
+            item.put("protocol", vncnode.getProtocol());
+            item.put("proxy", vncnode.getProxy());
+            item.put("status", vncnode.getStatus());
+            options.add(item);
+        }
+        return ResponseResult.ok(options);
+    }
+
+    /** 为一个 PVE 节点设置或清除优先 VNC 控制器。 */
+    @AdminApiCheck
+    @PostMapping("/updateNodeVncController")
+    public ResponseResult<Object> updateNodeVncController(@RequestBody JSONObject params)
+            throws UnauthorizedException {
+        if (params == null || !params.containsKey("nodeId")
+                || !params.containsKey("preferredVncnodeId")) {
+            return ResponseResult.fail(ResponseResult.RespCode.DATA_ERROR.getCode(),
+                    "必须提供 nodeId 和 preferredVncnodeId（null 表示清除）");
+        }
+        Integer nodeId = parseExactInteger(params.get("nodeId"));
+        Object rawVncnodeId = params.get("preferredVncnodeId");
+        Integer vncnodeId = rawVncnodeId == null ? null : parseExactInteger(rawVncnodeId);
+        if (nodeId == null || nodeId <= 0 || (vncnodeId != null && vncnodeId <= 0)) {
+            return ResponseResult.fail(ResponseResult.RespCode.DATA_ERROR.getCode(), "节点和 VNC 控制器 ID 必须为正整数");
+        }
+        if (rawVncnodeId != null && vncnodeId == null) {
+            return ResponseResult.fail(ResponseResult.RespCode.DATA_ERROR.getCode(), "节点或 VNC 控制器 ID 格式无效");
+        }
+        Master node = masterService.getById(nodeId);
+        if (node == null) {
+            return ResponseResult.fail(ResponseResult.RespCode.DATA_ERROR.getCode(), "节点不存在");
+        }
+        if (vncnodeId != null) {
+            Vncnode controller = vncnodeService.getById(vncnodeId);
+            if (controller == null || !Integer.valueOf(0).equals(controller.getStatus())) {
+                return ResponseResult.fail(ResponseResult.RespCode.DATA_ERROR.getCode(), "VNC 控制器不存在或未启用");
+            }
+        }
+        if (java.util.Objects.equals(node.getPreferredVncnodeId(), vncnodeId)) {
+            return ResponseResult.ok("节点 VNC 控制器配置未变化");
+        }
+        return masterService.updatePreferredVncnodeId(nodeId, vncnodeId)
+                ? ResponseResult.ok(vncnodeId == null ? "已清除节点优先 VNC 控制器" : "节点优先 VNC 控制器设置成功")
+                : ResponseResult.fail("节点 VNC 控制器配置失败");
+    }
+
+    private Integer parseExactInteger(Object rawValue) {
+        if (rawValue == null) {
+            return null;
+        }
+        String value = String.valueOf(rawValue);
+        if (!value.matches("-?(0|[1-9][0-9]*)")) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(value);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**

@@ -661,3 +661,6 @@ build: # 内部构建版本信息
              unique index uk_rescue_vm_state_host (host_id),
              index idx_rescue_vm_state_status (status)
           ) engine=InnoDB comment '虚拟机救援系统状态';"
+  1.3.6_4:
+    1:
+      - "alter table master add preferred_vncnode_id int null comment '该PVE节点优先使用的VNC控制器ID';"

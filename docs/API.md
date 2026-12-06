@@ -8431,6 +8431,56 @@ GET /{adminPath}/getModelGroupPage
 
 # 后台/VNC控制器管理
 
+## GET 获取全部启用的 VNC 控制器
+
+GET /{adminPath}/getVncNodeList
+
+用于选择 PVE 节点的优先 VNC 控制器。返回数组元素包含 `id`、`name`、`host`、`domain`、`port`、`protocol`、`proxy`、`status`；停用的控制器也会返回并通过 `status` 标识，但只能配置 `status=0` 的控制器。
+
+```json
+{
+  "code": 20000,
+  "message": "请求成功",
+  "data": [
+    {
+      "id": 9,
+      "name": "东京中转",
+      "host": "192.0.2.9",
+      "domain": "vnc.example.com",
+      "port": 7600,
+      "protocol": 1,
+      "proxy": 1,
+      "status": 0
+    }
+  ]
+}
+```
+
+## POST 设置 PVE 节点优先 VNC 控制器
+
+POST /{adminPath}/updateNodeVncController
+
+```json
+{
+  "nodeId": 13,
+  "preferredVncnodeId": 9
+}
+```
+
+`nodeId` 是 PVE 节点 ID；`preferredVncnodeId` 是 `/getVncNodeList` 返回的控制器 ID，必须指向启用中的控制器。传 `null` 清除优先设置。旧节点不配置时，VNC 地址继续按原有“域名优先”顺序返回。
+
+设置成功响应：
+
+```json
+{
+  "code": 20000,
+  "message": "请求成功",
+  "data": "节点优先 VNC 控制器设置成功"
+}
+```
+
+调用虚拟机 `/{adminPath}/pve/getVnc?hostId=...` 时，指定控制器会排在返回地址首位；若该控制器不可用，会回退到其余可用控制器。节点列表接口会返回 `preferredVncnodeId` 供前端回显当前设置。
+
 ## POST 增加vnc控制器节点
 
 POST /{adminPath}/addVncNode

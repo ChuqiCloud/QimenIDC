@@ -72,6 +72,10 @@ public class Master extends Model<Master> {
     private String backupStorage;
     private Integer controllerStatus;
     private Integer controllerPort;
+    /** 优先返回的 noVNC 控制器 ID；空值时沿用域名优先策略。 */
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JSONField(deserialize = false)
+    private Integer preferredVncnodeId;
     /** 节点最近一次成功上报的 QAgent 程序版本，由巡检维护；尚未获取时为 null。 */
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @JSONField(deserialize = false)

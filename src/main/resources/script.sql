@@ -174,7 +174,8 @@ create table master
     nataddr             varchar(50)  null comment 'nat展示地址',
     node_public_key     text         null comment '节点公钥(PEM证书)，用于核对节点证书与有效期',
     public_ip_mode      varchar(20)  default 'legacy' not null comment 'VPC公网接入模式 legacy/routed/l2_alias/proxy_arp',
-    public_ip_interface varchar(64)  null comment 'VPC公网接入物理网卡'
+    public_ip_interface varchar(64)  null comment 'VPC公网接入物理网卡',
+    preferred_vncnode_id int          null comment '该PVE节点优先使用的VNC控制器ID'
 );
 
 create table modelgroup

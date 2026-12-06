@@ -22,6 +22,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * @author mryunqi
@@ -82,9 +84,21 @@ public class VncServiceImpl implements VncService {
         QueryWrapper<Vncnode> vncnodeQueryWrapper = new QueryWrapper<>();
         vncnodeQueryWrapper.eq("status", 0);
         Page<Vncnode> vncnodePage = vncnodeService.selectVncnodePage(page, limit, vncnodeQueryWrapper);
-        // 判空
-        if (vncnodePage == null || vncnodePage.getRecords().size() == 0){
+        Vncnode preferredVncnode = null;
+        if (node.getPreferredVncnodeId() != null) {
+            Vncnode configured = vncnodeService.getById(node.getPreferredVncnodeId());
+            if (configured != null && Integer.valueOf(0).equals(configured.getStatus())) {
+                preferredVncnode = configured;
+            }
+        }
+        List<Vncnode> controllerCandidates = collectVncCandidates(
+                vncnodePage == null ? Collections.emptyList() : vncnodePage.getRecords(), preferredVncnode);
+        if (controllerCandidates.isEmpty()) {
             return new UnifiedResultDto<>(UnifiedResultCode.ERROR_VNC_NODE_NOT_EXIST, null);
+        }
+        if (vncnodePage == null) {
+            vncnodePage = new Page<>(page == null ? 1 : page, limit == null ? controllerCandidates.size() : limit);
+            vncnodePage.setTotal(controllerCandidates.size());
         }
 
         // 获取虚拟机VNC连接信息
@@ -144,7 +158,7 @@ public class VncServiceImpl implements VncService {
             return new UnifiedResultDto<>(UnifiedResultCode.ERROR_CREATE_VNC_CONNECTION, null);
         }
         List<Vncnode> availableNodes = new ArrayList<>();
-        for (Vncnode vncnode : vncnodePage.getRecords()) {
+        for (Vncnode vncnode : controllerCandidates) {
             if (syncVncNode(vncinfo, vncnode, token, vncExpiryTime)) {
                 availableNodes.add(vncnode);
             }
@@ -154,7 +168,7 @@ public class VncServiceImpl implements VncService {
         }
         vncnodePage.setRecords(availableNodes);
         List<Object> vncInfoList = new ArrayList<>();
-        HashMap<String,String> vncUrlMap = this.getVncUrlMap(vncinfo,vncnodePage);
+        HashMap<String,String> vncUrlMap = this.getVncUrlMap(vncinfo,vncnodePage,node.getPreferredVncnodeId());
         vncInfoList.add(vncUrlMap);
         VncInfoDto vncInfoDto = new VncInfoDto();
         vncInfoDto.setTotal(vncnodePage.getTotal());
@@ -184,9 +198,16 @@ public class VncServiceImpl implements VncService {
     */
     @Override
     public HashMap<String,String> getVncUrlMap(Vncinfo vncinfo, Page<Vncnode> vncnodePage) {
+        return getVncUrlMap(vncinfo, vncnodePage, null);
+    }
+
+    HashMap<String,String> getVncUrlMap(Vncinfo vncinfo, Page<Vncnode> vncnodePage,
+                                        Integer preferredVncnodeId) {
         HashMap<String,String> map = new LinkedHashMap<>();
         List<Vncnode> records = new ArrayList<>(vncnodePage.getRecords());
-        records.sort(Comparator.comparing(this::hasVncDomain).reversed());
+        records.sort(Comparator
+                .comparing((Vncnode controller) -> Objects.equals(controller.getId(), preferredVncnodeId)).reversed()
+                .thenComparing(Comparator.comparing(this::hasVncDomain).reversed()));
         for (Vncnode vncnode : records) {
             String pageHost = getVncPageHost(vncnode);
             String websocketToken = buildVncProxyToken(vncnode);
@@ -197,6 +218,23 @@ public class VncServiceImpl implements VncService {
             map.put(vncnode.getName(),url);
         }
         return map;
+    }
+
+    static List<Vncnode> collectVncCandidates(List<Vncnode> pagedNodes, Vncnode preferredVncnode) {
+        Map<Integer, Vncnode> nodes = new LinkedHashMap<>();
+        if (preferredVncnode != null && preferredVncnode.getId() != null
+                && Integer.valueOf(0).equals(preferredVncnode.getStatus())) {
+            nodes.put(preferredVncnode.getId(), preferredVncnode);
+        }
+        if (pagedNodes != null) {
+            for (Vncnode controller : pagedNodes) {
+                if (controller != null && controller.getId() != null
+                        && Integer.valueOf(0).equals(controller.getStatus())) {
+                    nodes.putIfAbsent(controller.getId(), controller);
+                }
+            }
+        }
+        return new ArrayList<>(nodes.values());
     }
 
     private boolean hasVncDomain(Vncnode vncnode) {

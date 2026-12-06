@@ -69,6 +69,8 @@ public interface MasterService extends IService<Master> {
 
     void updateNodeCookie(Integer nodeId);
 
+    boolean updatePreferredVncnodeId(Integer nodeId, Integer vncnodeId);
+
     Integer getVmStatusCode(Integer nodeId, Integer vmid);
 
     UnifiedResultDto<Object> deleteNode(VmhostService vmhostService,Integer nodeId);

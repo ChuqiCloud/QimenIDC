@@ -3,6 +3,7 @@ package com.chuqiyun.proxmoxveams.service.impl;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.chuqiyun.proxmoxveams.common.ResponseResult;
@@ -34,6 +35,16 @@ import java.util.List;
  */
 @Service("masterService")
 public class MasterServiceImpl extends ServiceImpl<MasterDao, Master> implements MasterService {
+
+    @Override
+    public boolean updatePreferredVncnodeId(Integer nodeId, Integer vncnodeId) {
+        if (nodeId == null || nodeId <= 0) {
+            return false;
+        }
+        UpdateWrapper<Master> wrapper = new UpdateWrapper<>();
+        wrapper.eq("id", nodeId).set("preferred_vncnode_id", vncnodeId);
+        return this.update(wrapper);
+    }
 
     @Resource
     private IppoolService ippoolService;
