@@ -5,6 +5,8 @@
 """
 
 import configparser
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -13,8 +15,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 import unittest
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 
 AGENT_ROOT = Path(__file__).resolve().parents[1]
@@ -36,12 +41,20 @@ class NovncStartupTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.novnc = self.root / 'software/noVNC'
+        self.webroot = self.novnc / 'webroot'
         self.websockify = self.novnc / 'utils/websockify'
         self.token_file = self.root / 'software/vnc'
         self.security_dir = self.root / 'etc/qimenidc'
         self.unit_dir = self.root / 'etc/systemd/system'
         self.unit_dir.mkdir(parents=True)
         self.websockify.joinpath('websockify').mkdir(parents=True)
+        for directory in ('app', 'core', 'vendor', 'docs', 'tests', '.git'):
+            (self.novnc / directory).mkdir(parents=True, exist_ok=True)
+        for filename in ('vnc.html', 'vnc_lite.html', 'README.md'):
+            self.write(self.novnc / filename, '<!doctype html>fixture\n')
+        self.write(self.novnc / '.git/config', '[remote "origin"]\n')
+        self.write(self.novnc / 'docs/README.md', 'private checkout documentation\n')
+        self.write(self.novnc / 'tests/test.py', 'private checkout test\n')
 
         # 归档中的 run 是 Shell；旧命令若仍交给 Python 执行，会真实触发 SyntaxError。
         self.write(self.websockify / 'run', '''#!/usr/bin/env sh
@@ -89,6 +102,11 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
         script = 'set -euo pipefail\nsource ' + shlex.quote(shell_path(security_script)) + '\n'
         # 测试机没有节点专用 Python，只隔离运行时选择，保留真实单位文件生成。
         script += 'qagent_require_python() { QAGENT_PYTHON=/home/software/qagent-python/bin/python3.10; }\n'
+        # Git Bash test hosts do not provide Linux ownership metadata or install.
+        script += 'install() { mkdir -p -- "${!#}"; }\n'
+        script += 'chown() { :; }\n'
+        # Materialize symlinked allowlist assets for Windows test hosts.
+        script += 'ln() { cp -a -- "$(dirname "$3")/$2" "$3"; }\n'
         for name, value in (
             ('QAGENT_HOME', AGENT_ROOT.as_posix()),
             ('NOVNC_HOME', self.novnc.as_posix()),
@@ -140,7 +158,7 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         started = json.loads(result.stdout)
         self.assertEqual([
-            '--web', self.novnc.as_posix(),
+            '--web', self.webroot.as_posix(),
             '--token-plugin', 'service.VncTokenPlugin.ExpiringTokenFile',
             '--token-source', self.token_file.as_posix(),
             '--cert', (self.security_dir / 'novnc/qimenidc-vnc.crt').as_posix(),
@@ -150,6 +168,33 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
         self.assertEqual(self.websockify, Path(started['cwd']))
         self.assertEqual('service.VncTokenPlugin.ExpiringTokenFile', started['plugin'])
         self.assertEqual(['127.0.0.1', '59001'], started['target'])
+
+    def test_static_root_redirects_and_git_checkout_paths_are_not_exposed(self):
+        exposed_entries = {path.name for path in self.webroot.iterdir()}
+        self.assertEqual({'app', 'core', 'vendor', 'vnc.html', 'vnc_lite.html', 'index.html'}, exposed_entries)
+        self.assertFalse((self.webroot / '.git').exists())
+        self.assertFalse((self.webroot / 'docs').exists())
+        self.assertFalse((self.webroot / 'tests').exists())
+        self.assertIn('url=/vnc.html', (self.webroot / 'index.html').read_text(encoding='utf-8'))
+        self.assertTrue((self.webroot / 'vnc.html').is_file())
+
+        handler = partial(SimpleHTTPRequestHandler, directory=str(self.webroot))
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+        origin = 'http://127.0.0.1:' + str(server.server_port)
+        with urlopen(origin + '/') as response:
+            body = response.read().decode('utf-8')
+            self.assertEqual(200, response.status)
+            self.assertIn('url=/vnc.html', body)
+            self.assertNotIn('Directory listing for /', body)
+        for private_path in ('/.git/config', '/docs/README.md', '/tests/test.py', '/README.md'):
+            with self.subTest(path=private_path), self.assertRaises(HTTPError) as failure:
+                urlopen(origin + private_path)
+            self.assertEqual(404, failure.exception.code)
 
     def test_generated_service_keeps_low_privileges_and_read_only_sandbox(self):
         expected = {

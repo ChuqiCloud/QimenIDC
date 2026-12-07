@@ -339,6 +339,56 @@ security_prepare_novnc_certificate() {
     rm -f "${legacy}.key"
 }
 
+security_prepare_novnc_webroot() {
+    local webroot="${NOVNC_HOME}/webroot" entry source_path target_path
+    [ ! -L "${NOVNC_HOME}" ] && [ -d "${NOVNC_HOME}" ] ||
+        security_fail "noVNC directory is missing or is a symlink: ${NOVNC_HOME}"
+    [ ! -L "${webroot}" ] || security_fail "refusing symlink: ${webroot}"
+    if [ -e "${webroot}" ] && [ ! -d "${webroot}" ]; then
+        security_fail "noVNC web root is not a directory: ${webroot}"
+        return 1
+    fi
+    install -d -o root -g root -m 755 "${webroot}"
+
+    # The checkout root also contains Git metadata, docs, tests and service
+    # scripts. Expose only the browser client and its static runtime assets.
+    for entry in app core vendor; do
+        source_path="${NOVNC_HOME}/${entry}"
+        target_path="${webroot}/${entry}"
+        [ -d "${source_path}" ] && [ ! -L "${source_path}" ] ||
+            { security_fail "required noVNC asset directory is missing or unsafe: ${source_path}"; return 1; }
+        [ ! -e "${target_path}" ] || [ -L "${target_path}" ] ||
+            { security_fail "refusing unexpected noVNC web root entry: ${target_path}"; return 1; }
+        rm -f -- "${target_path}"
+        ln -s "../${entry}" "${target_path}"
+    done
+    for entry in vnc.html vnc_lite.html; do
+        source_path="${NOVNC_HOME}/${entry}"
+        target_path="${webroot}/${entry}"
+        [ -f "${source_path}" ] && [ ! -L "${source_path}" ] ||
+            { security_fail "required noVNC page is missing or unsafe: ${source_path}"; return 1; }
+        [ ! -e "${target_path}" ] || [ -L "${target_path}" ] ||
+            { security_fail "refusing unexpected noVNC web root entry: ${target_path}"; return 1; }
+        rm -f -- "${target_path}"
+        ln -s "../${entry}" "${target_path}"
+    done
+
+    security_regular_file "${webroot}/index.html" || return 1
+    cat > "${webroot}/index.html" <<'EOF'
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="0; url=/vnc.html">
+  <title>QimenIDC Remote Console</title>
+</head>
+<body><p><a href="/vnc.html">Open the remote console</a></p></body>
+</html>
+EOF
+    chown root:root "${webroot}/index.html"
+    chmod 644 "${webroot}/index.html"
+}
+
 security_service_diagnostics() {
     local unit="$1"
     systemctl show "${unit}" -p ActiveState -p SubState -p Result \
@@ -395,6 +445,7 @@ security_run_service() {
 
 security_write_novnc_unit() {
     qagent_require_python || return 1
+    security_prepare_novnc_webroot || return 1
     # run 是 Shell 包装器，固定使用 Python 3.10 从源码目录启动模块。
     cat > /etc/systemd/system/noVNC.service <<EOF
 [Unit]
@@ -406,7 +457,7 @@ User=${VNC_TOKEN_USER}
 Group=${VNC_TOKEN_USER}
 WorkingDirectory=${NOVNC_HOME}/utils/websockify
 Environment=PYTHONPATH=${QAGENT_HOME}
-ExecStart=${QAGENT_PYTHON} -m websockify --web ${NOVNC_HOME} --token-plugin service.VncTokenPlugin.ExpiringTokenFile --token-source ${VNC_TOKEN_FILE} --cert ${SECURITY_DIR}/novnc/qimenidc-vnc.crt --key ${SECURITY_DIR}/novnc/qimenidc-vnc.key --ssl-only 6080
+ExecStart=${QAGENT_PYTHON} -m websockify --web ${NOVNC_HOME}/webroot --token-plugin service.VncTokenPlugin.ExpiringTokenFile --token-source ${VNC_TOKEN_FILE} --cert ${SECURITY_DIR}/novnc/qimenidc-vnc.crt --key ${SECURITY_DIR}/novnc/qimenidc-vnc.key --ssl-only 6080
 Restart=on-failure
 UMask=0077
 NoNewPrivileges=true

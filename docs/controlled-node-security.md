@@ -110,6 +110,8 @@ QAgent **1.1.2** 的菜单 11 同时显示主控 API 来源、实测来源、VNC
 
 QAgent **1.1.3** 固定菜单 11 诊断输出为 UTF-8，避免个别节点从 sudo 环境继承 `PYTHONIOENCODING=latin-1` 时，显示中文失败并中断后续 VNC 名单输出。这个编码错误只影响菜单显示，不修改 nginx 或 VNC 白名单。
 
+QAgent **1.1.4** 将 websockify 静态站点根目录切换到独立 allowlist，只提供 noVNC 的 `vnc.html`、`vnc_lite.html` 及 `app/`、`core/`、`vendor/` 资源；checkout 根目录中的 `.git`、docs、tests 和服务脚本不再由 6080 端口提供。访问 `/` 会跳转到 `/vnc.html`。既有节点运行 `bash /home/software/QAgent/harden.sh --configure`（或升级到此版本）后生效；这会重启 noVNC 服务，现有控制台连接会断开。
+
 旧版本可以临时执行下面的只读命令查看完整名单，无需重启服务：
 
 ```bash
