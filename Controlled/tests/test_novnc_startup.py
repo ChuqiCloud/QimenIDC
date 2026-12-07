@@ -47,6 +47,10 @@ class NovncStartupTest(unittest.TestCase):
         self.security_dir = self.root / 'etc/qimenidc'
         self.unit_dir = self.root / 'etc/systemd/system'
         self.unit_dir.mkdir(parents=True)
+        self.dropin = self.unit_dir / 'noVNC.service.d/zzzz-qimenidc-start.conf'
+        self.legacy_dropin = self.unit_dir / 'noVNC.service.d/override.conf'
+        self.legacy_override = '[Service]\nExecStart=\nExecStart=python3 -m websockify --web /old/root 6080\nLimitNOFILE=4096\n'
+        self.write(self.legacy_dropin, self.legacy_override)
         self.websockify.joinpath('websockify').mkdir(parents=True)
         for directory in ('app', 'core', 'vendor', 'docs', 'tests', '.git'):
             (self.novnc / directory).mkdir(parents=True, exist_ok=True)
@@ -72,6 +76,7 @@ from service.VncTokenPlugin import ExpiringTokenFile
 
 parser = argparse.ArgumentParser(description="isolated websockify startup")
 parser.add_argument("--web", required=True)
+parser.add_argument("--file-only", action="store_true")
 parser.add_argument("--token-plugin", required=True)
 parser.add_argument("--token-source", required=True)
 parser.add_argument("--cert", required=True)
@@ -115,15 +120,19 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
             ('VNC_TOKEN_USER', 'qimenvnc'),
         ):
             script += name + '=' + shlex.quote(value) + '\n'
-        script += 'security_write_novnc_unit\n'
-        generated = subprocess.run(
-            [BASH, '--noprofile', '--norc', '-c', script],
-            cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30,
-        )
+        self.generation_script = script
+        generated = self.generate_unit()
         self.assertEqual(0, generated.returncode, generated.stdout + generated.stderr)
         unit = configparser.ConfigParser(interpolation=None)
         unit.read(self.unit_dir / 'noVNC.service', encoding='utf-8')
         self.service = unit['Service']
+
+    def generate_unit(self, command='security_write_novnc_unit'):
+        generated = subprocess.run(
+            [BASH, '--noprofile', '--norc', '-c', self.generation_script + command + '\n'],
+            cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30,
+        )
+        return generated
 
     @staticmethod
     def write(path, content):
@@ -159,6 +168,7 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
         started = json.loads(result.stdout)
         self.assertEqual([
             '--web', self.webroot.as_posix(),
+            '--file-only',
             '--token-plugin', 'service.VncTokenPlugin.ExpiringTokenFile',
             '--token-source', self.token_file.as_posix(),
             '--cert', (self.security_dir / 'novnc/qimenidc-vnc.crt').as_posix(),
@@ -169,13 +179,13 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
         self.assertEqual('service.VncTokenPlugin.ExpiringTokenFile', started['plugin'])
         self.assertEqual(['127.0.0.1', '59001'], started['target'])
 
-    def test_static_root_redirects_and_git_checkout_paths_are_not_exposed(self):
+    def test_static_root_shows_landing_page_and_git_checkout_paths_are_not_exposed(self):
         exposed_entries = {path.name for path in self.webroot.iterdir()}
         self.assertEqual({'app', 'core', 'vendor', 'vnc.html', 'vnc_lite.html', 'index.html'}, exposed_entries)
         self.assertFalse((self.webroot / '.git').exists())
         self.assertFalse((self.webroot / 'docs').exists())
         self.assertFalse((self.webroot / 'tests').exists())
-        self.assertIn('url=/vnc.html', (self.webroot / 'index.html').read_text(encoding='utf-8'))
+        self.assertIn('management platform', (self.webroot / 'index.html').read_text(encoding='utf-8'))
         self.assertTrue((self.webroot / 'vnc.html').is_file())
 
         handler = partial(SimpleHTTPRequestHandler, directory=str(self.webroot))
@@ -189,12 +199,38 @@ print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
         with urlopen(origin + '/') as response:
             body = response.read().decode('utf-8')
             self.assertEqual(200, response.status)
-            self.assertIn('url=/vnc.html', body)
+            self.assertIn('QimenIDC Remote Console', body)
+            self.assertNotIn('http-equiv="refresh"', body)
             self.assertNotIn('Directory listing for /', body)
         for private_path in ('/.git/config', '/docs/README.md', '/tests/test.py', '/README.md'):
             with self.subTest(path=private_path), self.assertRaises(HTTPError) as failure:
                 urlopen(origin + private_path)
             self.assertEqual(404, failure.exception.code)
+
+    def test_unexpected_existing_webroot_entries_are_rejected_before_unit_is_replaced(self):
+        unit_path = self.unit_dir / 'noVNC.service'
+        original = unit_path.read_bytes()
+        self.write(self.webroot / '.git/config', 'must never be served\n')
+        # 函数在 if/|| 中执行时 Bash 会抑制 errexit，仍必须显式返回失败。
+        result = self.generate_unit('if security_write_novnc_unit; then exit 0; else exit 1; fi')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('unexpected entry in noVNC web root', result.stderr)
+        self.assertEqual(original, unit_path.read_bytes())
+
+    def test_webroot_creation_failure_cannot_generate_a_successful_unit(self):
+        unit_path = self.unit_dir / 'noVNC.service'
+        original = unit_path.read_bytes()
+        result = self.generate_unit('install() { return 92; }; '
+                                    'if security_write_novnc_unit; then exit 0; else exit 1; fi')
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual(original, unit_path.read_bytes())
+
+    def test_managed_start_command_overrides_legacy_dropin_without_deleting_settings(self):
+        dropin = self.dropin.read_text(encoding='utf-8')
+        self.assertIn('[Service]\nExecStart=\nExecStart=' + self.service['ExecStart'], dropin)
+        self.assertEqual(self.legacy_override, self.legacy_dropin.read_text(encoding='utf-8'))
+        self.assertGreater(self.dropin.name, self.legacy_dropin.name)
+        self.assertIn('--web ' + self.webroot.as_posix() + ' --file-only', dropin)
 
     def test_generated_service_keeps_low_privileges_and_read_only_sandbox(self):
         expected = {

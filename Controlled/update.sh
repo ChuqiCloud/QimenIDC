@@ -98,7 +98,7 @@ function stage_package(){
     trap '[ -z "${STAGING_DIR}" ] || rm -rf -- "${STAGING_DIR}"' EXIT
     tar -zxf "${PACKAGE_PATH}" -C "${STAGING_DIR}" || fail "extract package error"
     local required
-    for required in main.py lib.sh qa.sh harden.sh security.sh python-runtime.sh service/SecurityConfig.py service/DependencyBundle.py dependencies.json; do
+    for required in main.py lib.sh qa.sh harden.sh security.sh python-runtime.sh service/SecurityConfig.py service/DependencyBundle.py service/NovncWebrootCheck.py dependencies.json; do
         [ -f "${STAGING_DIR}/${required}" ] && [ ! -L "${STAGING_DIR}/${required}" ] || fail "invalid package: missing ${required}"
     done
     [ ! -e "${STAGING_DIR}/migration" ] && [ ! -L "${STAGING_DIR}/migration" ] || \

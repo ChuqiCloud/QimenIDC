@@ -51,6 +51,7 @@ if [ "${prepare_config}" = 1 ]; then
     exit 0
 fi
 [ -f "${QAGENT_HOME}/service/VncTokenPlugin.py" ] || security_fail "deploy the updated QAgent code before hardening"
+[ -f "${QAGENT_HOME}/service/NovncWebrootCheck.py" ] || security_fail "deploy the noVNC HTTP checker before hardening"
 [ -f "${NOVNC_HOME}/utils/websockify/websockify/__main__.py" ] || security_fail "install noVNC/websockify with a Python module entry point before hardening"
 security_install_dependencies
 security_init_directory
@@ -102,6 +103,7 @@ systemctl enable qagent.service noVNC.service nginx.service
 security_run_service restart nginx.service
 security_run_service start qagent.service
 security_run_service start noVNC.service
+security_verify_novnc_webroot
 trap - ERR
 echo "QAgent TLS whitelist enabled on port ${QAGENT_TLS_PORT}; backend is 127.0.0.1:${QAGENT_BACKEND_PORT}."
 echo "noVNC runs as ${VNC_TOKEN_USER}; tokens and metadata are mode 600."

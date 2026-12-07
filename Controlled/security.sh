@@ -342,16 +342,26 @@ security_prepare_novnc_certificate() {
 security_prepare_novnc_webroot() {
     local webroot="${NOVNC_HOME}/webroot" entry source_path target_path
     [ ! -L "${NOVNC_HOME}" ] && [ -d "${NOVNC_HOME}" ] ||
-        security_fail "noVNC directory is missing or is a symlink: ${NOVNC_HOME}"
-    [ ! -L "${webroot}" ] || security_fail "refusing symlink: ${webroot}"
+        { security_fail "noVNC directory is missing or is a symlink: ${NOVNC_HOME}"; return 1; }
+    [ ! -L "${webroot}" ] ||
+        { security_fail "refusing symlink: ${webroot}"; return 1; }
     if [ -e "${webroot}" ] && [ ! -d "${webroot}" ]; then
         security_fail "noVNC web root is not a directory: ${webroot}"
         return 1
     fi
-    install -d -o root -g root -m 755 "${webroot}"
+    install -d -o root -g root -m 755 "${webroot}" || return 1
 
-    # The checkout root also contains Git metadata, docs, tests and service
-    # scripts. Expose only the browser client and its static runtime assets.
+    # 旧目录中即使已有首页，也不能继续公开额外文件。
+    for target_path in "${webroot}"/* "${webroot}"/.[!.]* "${webroot}"/..?*; do
+        [ -e "${target_path}" ] || [ -L "${target_path}" ] || continue
+        entry="${target_path##*/}"
+        case "${entry}" in
+            app|core|vendor|vnc.html|vnc_lite.html|index.html) ;;
+            *) security_fail "unexpected entry in noVNC web root: ${target_path}"; return 1 ;;
+        esac
+    done
+
+    # 仓库根目录还包含 Git、文档、测试和服务脚本，只开放浏览器运行资源。
     for entry in app core vendor; do
         source_path="${NOVNC_HOME}/${entry}"
         target_path="${webroot}/${entry}"
@@ -359,8 +369,8 @@ security_prepare_novnc_webroot() {
             { security_fail "required noVNC asset directory is missing or unsafe: ${source_path}"; return 1; }
         [ ! -e "${target_path}" ] || [ -L "${target_path}" ] ||
             { security_fail "refusing unexpected noVNC web root entry: ${target_path}"; return 1; }
-        rm -f -- "${target_path}"
-        ln -s "../${entry}" "${target_path}"
+        rm -f -- "${target_path}" || return 1
+        ln -s "../${entry}" "${target_path}" || return 1
     done
     for entry in vnc.html vnc_lite.html; do
         source_path="${NOVNC_HOME}/${entry}"
@@ -369,24 +379,34 @@ security_prepare_novnc_webroot() {
             { security_fail "required noVNC page is missing or unsafe: ${source_path}"; return 1; }
         [ ! -e "${target_path}" ] || [ -L "${target_path}" ] ||
             { security_fail "refusing unexpected noVNC web root entry: ${target_path}"; return 1; }
-        rm -f -- "${target_path}"
-        ln -s "../${entry}" "${target_path}"
+        rm -f -- "${target_path}" || return 1
+        ln -s "../${entry}" "${target_path}" || return 1
     done
 
     security_regular_file "${webroot}/index.html" || return 1
-    cat > "${webroot}/index.html" <<'EOF'
+    cat > "${webroot}/index.html" <<'EOF' || return 1
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="refresh" content="0; url=/vnc.html">
   <title>QimenIDC Remote Console</title>
 </head>
-<body><p><a href="/vnc.html">Open the remote console</a></p></body>
+<body><p>Please open the remote console from the management platform.</p></body>
 </html>
 EOF
-    chown root:root "${webroot}/index.html"
+    chown root:root "${webroot}/index.html" || return 1
     chmod 644 "${webroot}/index.html"
+}
+
+security_verify_novnc_webroot() {
+    # 验证真正监听的服务，避免旧进程或 systemd 覆盖配置仍然公开仓库目录。
+    if ! qagent_python "${QAGENT_HOME}/service/NovncWebrootCheck.py"; then
+        security_service_diagnostics noVNC.service
+        # vnc_https.sh 没有 harden.sh 的停服 trap，自检失败也不能继续公开旧目录。
+        systemctl stop noVNC.service || true
+        security_fail "noVNC HTTP security check failed; inspect noVNC.service ExecStart, DropInPaths and the process listening on port 6080"
+        return 1
+    fi
 }
 
 security_service_diagnostics() {
@@ -444,10 +464,17 @@ security_run_service() {
 }
 
 security_write_novnc_unit() {
+    local exec_start unit_dropins="/etc/systemd/system/noVNC.service.d"
     qagent_require_python || return 1
     security_prepare_novnc_webroot || return 1
+    exec_start="${QAGENT_PYTHON} -m websockify --web ${NOVNC_HOME}/webroot --file-only --token-plugin service.VncTokenPlugin.ExpiringTokenFile --token-source ${VNC_TOKEN_FILE} --cert ${SECURITY_DIR}/novnc/qimenidc-vnc.crt --key ${SECURITY_DIR}/novnc/qimenidc-vnc.key --ssl-only 6080"
+    [ ! -L "${unit_dropins}" ] ||
+        { security_fail "refusing symlink: ${unit_dropins}"; return 1; }
+    security_regular_file /etc/systemd/system/noVNC.service || return 1
+    install -d -o root -g root -m 755 "${unit_dropins}" || return 1
+    security_regular_file "${unit_dropins}/zzzz-qimenidc-start.conf" || return 1
     # run 是 Shell 包装器，固定使用 Python 3.10 从源码目录启动模块。
-    cat > /etc/systemd/system/noVNC.service <<EOF
+    cat > /etc/systemd/system/noVNC.service <<EOF || return 1
 [Unit]
 Description=QimenIDC noVNC HTTPS Service
 After=network.target
@@ -457,7 +484,7 @@ User=${VNC_TOKEN_USER}
 Group=${VNC_TOKEN_USER}
 WorkingDirectory=${NOVNC_HOME}/utils/websockify
 Environment=PYTHONPATH=${QAGENT_HOME}
-ExecStart=${QAGENT_PYTHON} -m websockify --web ${NOVNC_HOME}/webroot --token-plugin service.VncTokenPlugin.ExpiringTokenFile --token-source ${VNC_TOKEN_FILE} --cert ${SECURITY_DIR}/novnc/qimenidc-vnc.crt --key ${SECURITY_DIR}/novnc/qimenidc-vnc.key --ssl-only 6080
+ExecStart=${exec_start}
 Restart=on-failure
 UMask=0077
 NoNewPrivileges=true
@@ -474,7 +501,15 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 [Install]
 WantedBy=multi-user.target
 EOF
-    chmod 644 /etc/systemd/system/noVNC.service
+    # systemd 后加载的 override.conf 可能仍含旧的 --web 路径。只接管启动命令，
+    # 不删除其他 drop-in，也不覆盖其中与启动命令无关的自定义选项。
+    cat > "${unit_dropins}/zzzz-qimenidc-start.conf" <<EOF || return 1
+# Managed by QAgent harden.sh. Keep the restricted noVNC web root active.
+[Service]
+ExecStart=
+ExecStart=${exec_start}
+EOF
+    chmod 644 /etc/systemd/system/noVNC.service "${unit_dropins}/zzzz-qimenidc-start.conf"
 }
 
 security_write_qagent_unit() {

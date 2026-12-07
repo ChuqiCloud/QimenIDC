@@ -110,7 +110,19 @@ QAgent **1.1.2** 的菜单 11 同时显示主控 API 来源、实测来源、VNC
 
 QAgent **1.1.3** 固定菜单 11 诊断输出为 UTF-8，避免个别节点从 sudo 环境继承 `PYTHONIOENCODING=latin-1` 时，显示中文失败并中断后续 VNC 名单输出。这个编码错误只影响菜单显示，不修改 nginx 或 VNC 白名单。
 
-QAgent **1.1.4** 将 websockify 静态站点根目录切换到独立 allowlist，只提供 noVNC 的 `vnc.html`、`vnc_lite.html` 及 `app/`、`core/`、`vendor/` 资源；checkout 根目录中的 `.git`、docs、tests 和服务脚本不再由 6080 端口提供。访问 `/` 会跳转到 `/vnc.html`。既有节点运行 `bash /home/software/QAgent/harden.sh --configure`（或升级到此版本）后生效；这会重启 noVNC 服务，现有控制台连接会断开。
+QAgent **1.1.4** 将 websockify 静态站点根目录切换到独立 allowlist，只提供 noVNC 的 `vnc.html`、`vnc_lite.html` 及 `app/`、`core/`、`vendor/` 资源；checkout 根目录中的 `.git`、docs、tests 和服务脚本不再由 6080 端口提供。访问 `/` 只显示从管理平台进入控制台的提示页，不再自动跳转。`--file-only` 禁止所有目录列表；控制台页面和静态资源仍公开提供，WebSocket 连接仍须通过有效 token 校验。
+
+既有节点部署修复后的同版本包，再运行 `bash /home/software/QAgent/harden.sh --configure`（完整更新也会执行）后生效；这会重启 noVNC 服务，现有控制台连接会断开。脚本在启动后实际请求本机 HTTPS 页面，验证首页、控制台页面、目录列表和私有文件的访问结果；仅进程为 active 不再视为修复成功。验证失败会显示诊断信息，不能忽略后继续当作更新成功。
+
+如果 `/webroot/` 能看到新提示页，`/` 却还是旧目录列表，说明提供 HTTP 的实际进程没有使用安全目录。先检查 systemd 覆盖配置和 6080 端口的实际监听进程，不要仅凭版本号判断修复状态：
+
+```bash
+systemctl show noVNC.service -p FragmentPath -p DropInPaths -p ExecStart -p MainPID
+ss -lntp 'sport = :6080'
+ps -eo pid,ppid,args | grep '[w]ebsockify'
+```
+
+有效启动参数应包含 `--web /home/software/noVNC/webroot --file-only`。脚本还会生成 `/etc/systemd/system/noVNC.service.d/zzzz-qimenidc-start.conf`，清空遗留 `override.conf` 的启动命令，再设为当前安全命令；其他 drop-in 中的自定义配置保留。若有排序更靠后的自定义启动覆盖，HTTP 自检仍会阻止误报成功，应检查并修正该覆盖配置。普通访问 `/` 返回提示页属于正常；`/.git/HEAD`、`/docs/`、`/app/` 等目录或私有路径应为 403/404。`/vnc.html` 为浏览器客户端入口，不能用其可访问来判断 token 鉴权是否失效。
 
 旧版本可以临时执行下面的只读命令查看完整名单，无需重启服务：
 

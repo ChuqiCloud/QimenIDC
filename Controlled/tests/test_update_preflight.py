@@ -170,6 +170,7 @@ fi
         self.write_config()
         self.token = self.agent / 'token.key'
         self.write(self.agent / 'service/VncTokenPlugin.py', '# isolated prerequisite\n')
+        self.write(self.agent / 'service/NovncWebrootCheck.py', '# isolated prerequisite\n')
         self.write(self.root / 'software/noVNC/utils/websockify/websockify/__main__.py',
                    '# isolated prerequisite\n')
         authentication = (AGENT_ROOT / 'service/Authentication.py').read_text(encoding='utf-8')
@@ -185,7 +186,7 @@ fi
                          'security_prepare_vnc_files', 'security_prepare_novnc_certificate',
                          'security_ensure_certificate', 'security_write_nginx_config',
                          'security_write_qagent_unit', 'security_write_novnc_unit',
-                         'security_run_service'):
+                         'security_run_service', 'security_verify_novnc_webroot'):
                 stream.write(f"\n{name}() {{ printf '{name}:%s\\n' \"$*\" >> \"$QAGENT_TEST_ACTIONS\"; }}\n")
         for command, expected, marker in (
                 ('chown', 'root:root', 'QAGENT_TEST_OWNER_READY'),
@@ -352,7 +353,7 @@ fi
     def test_staged_dependency_failure_preserves_running_node(self):
         payload = self.root / 'payload'
         for name in ('main.py', 'lib.sh', 'qa.sh', 'security.sh', 'python-runtime.sh',
-                     'service/SecurityConfig.py', 'dependencies.json'):
+                     'service/SecurityConfig.py', 'service/NovncWebrootCheck.py', 'dependencies.json'):
             self.write(payload / name, '# isolated package fixture\n')
         self.write(payload / 'harden.sh', '#!/bin/bash\nexit 0\n')
         self.write(payload / 'service/DependencyBundle.py',

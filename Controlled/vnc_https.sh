@@ -14,4 +14,5 @@ security_write_novnc_unit
 systemctl daemon-reload
 systemctl enable noVNC.service
 security_run_service restart noVNC.service
+security_verify_novnc_webroot
 echo "noVNC HTTPS service runs as ${VNC_TOKEN_USER} on port 6080."

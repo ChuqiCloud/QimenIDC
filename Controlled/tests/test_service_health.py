@@ -119,7 +119,7 @@ for name in properties or snapshot:
             'ExecMainStatus': 1 if active == 'failed' else 0,
         }
 
-    def run_health(self, snapshots, action=None, action_exit=0, harden_cleanup=False):
+    def run_health(self, snapshots, action=None, action_exit=0, harden_cleanup=False, http_failure=False):
         self.write(self.scenario, json.dumps({'snapshots': snapshots, 'action_exit': action_exit}))
         harden = (AGENT_ROOT / 'harden.sh').read_text(encoding='utf-8').splitlines()
         # 使用 harden 的真实错误选项和停服 trap，覆盖函数内失败时的清理行为。
@@ -129,7 +129,9 @@ for name in properties or snapshot:
         content += 'source ' + shlex.quote(shell_path(AGENT_ROOT / 'security.sh')) + '\n'
         if harden_cleanup:
             content += next(line for line in harden if line.startswith('trap ') and line.endswith(' ERR')) + '\n'
-        if action is None:
+        if http_failure:
+            content += 'qagent_python() { return 1; }\nsecurity_verify_novnc_webroot\n'
+        elif action is None:
             content += 'security_wait_for_service noVNC.service\n'
         else:
             content += 'security_run_service ' + shlex.quote(action) + ' noVNC.service\n'
@@ -216,6 +218,12 @@ for name in properties or snapshot:
         self.assert_diagnostics(result)
         self.assertIn(['systemctl', 'stop', 'qagent.service', 'noVNC.service'], self.recorded_actions())
         self.assertIn('QAgent and noVNC stay stopped', result.stderr)
+
+    def test_http_check_failure_stops_novnc_without_harden_trap(self):
+        result = self.run_health([self.snapshot()], http_failure=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn(['systemctl', 'stop', 'noVNC.service'], self.recorded_actions())
+        self.assertIn('noVNC HTTP security check failed', result.stderr)
 
 
 if __name__ == '__main__':
